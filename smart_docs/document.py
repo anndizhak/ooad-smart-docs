@@ -1,6 +1,8 @@
 """Documents and the GoF Decorator pattern over them."""
 
 from __future__ import annotations
+import sqlite3
+import time
 
 from abc import ABC, abstractmethod
 from pathlib import Path
@@ -49,14 +51,33 @@ class DocumentDecorator(Document):
     """Base decorator: forwards everything to the wrapped document. TODO: implement."""
 
     def __init__(self, document: Document):
-        raise NotImplementedError
+        if document is None:
+            raise ValueError("document cannot be None")
+        self._document = document
 
+    @property
+    def key(self) -> str:
+        return self._document.key
+
+    def parse(self) -> str:
+        return self._document.parse()
 
 class TimedDocument(DocumentDecorator):
     """Measures how long parse() takes; keeps it in ``last_duration`` (seconds, None before the first call).
 
     TODO: implement.
     """
+
+    def __init__(self, document: Document):
+        super().__init__(document)
+        self.last_duration: float | None = None
+
+    def parse(self) -> str:
+        start = time.perf_counter()
+        try:
+            return super().parse()
+        finally:
+            self.last_duration = time.perf_counter() - start
 
 
 class SqliteCache:
@@ -66,16 +87,20 @@ class SqliteCache:
     """
 
     def __init__(self, path: str | Path = ":memory:"):
-        raise NotImplementedError
+        self._conn = sqlite3.connect(str(path))
+        self._conn.execute("CREATE TABLE IF NOT EXISTS cache (key TEXT PRIMARY KEY, text TEXT NOT NULL)")
+        self._conn.commit()
 
     def get(self, key: str) -> str | None:
-        raise NotImplementedError
+        row = self._conn.execute("SELECT text FROM cache WHERE key = ?", (key,)).fetchone()
+        return row[0] if row else None
 
     def put(self, key: str, text: str) -> None:
-        raise NotImplementedError
+        self._conn.execute("INSERT OR REPLACE INTO cache (key, text) VALUES (?, ?)", (key, text))
+        self._conn.commit()
 
     def close(self) -> None:
-        raise NotImplementedError
+        self._conn.close()
 
 
 class CachedDocument(DocumentDecorator):
@@ -86,4 +111,17 @@ class CachedDocument(DocumentDecorator):
     """
 
     def __init__(self, document: Document, cache: SqliteCache):
-        raise NotImplementedError
+        super().__init__(document)
+        self._cache = cache
+        self.hit: bool | None = None
+
+    def parse(self) -> str:
+        key = self.key
+        text = self._cache.get(key)
+        if text is not None:
+            self.hit = True
+            return text
+        self.hit = False
+        text = super().parse()
+        self._cache.put(key, text)
+        return text
