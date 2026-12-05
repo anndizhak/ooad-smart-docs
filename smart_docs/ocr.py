@@ -5,6 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Protocol
 
+import pytesseract
+from PIL import Image
+
 
 class OcrEngine(Protocol):
     def extract_text(self, path: Path) -> str: ...
@@ -21,4 +24,5 @@ class TesseractAdapter:
         self.lang = lang
 
     def extract_text(self, path: Path) -> str:
-        raise NotImplementedError
+        with Image.open(path) as image:
+            return pytesseract.image_to_string(image, lang=self.lang).strip()
